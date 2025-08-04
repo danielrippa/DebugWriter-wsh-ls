@@ -1,0 +1,1277 @@
+
+:livescript(bare='true' header='\n')
+  ``// Namespaces``
+  unsafe = {} ;
+  reflection = {} ;
+  os = {} ;
+  os.win32 = os.win32 || {} ;
+  os.win32.com = os.win32.com || {} ;
+  os.shell = os.shell || {} ;
+  os.filesystem = os.filesystem || {} ;
+  ``// Dependency unsafe.Type``
+  ``// (C:\Users\DanielR\projects\DebugWriter-wsh-ls\unsafe\Type.ls)``
+  unsafe.Type = do ->
+    is-string = (value) -> (typeof value) is 'string'
+
+    is-object = (value) ->
+
+      return no unless (typeof value) is 'object'
+
+      switch value
+
+        | void, null => no
+
+        else yes
+
+    is-function = (value) -> (typeof value) is 'function'
+
+    is-array = (value) -> (typeof! value) is 'Array'
+
+    is-number = (value) -> (typeof value) is 'number'
+
+    is-boolean = (value) -> (typeof value) is 'boolean'
+
+    {
+      is-string, is-object, is-function, is-array, is-number, is-boolean
+    }
+  ``// Dependency unsafe.Array``
+  ``// (C:\Users\DanielR\projects\DebugWriter-wsh-ls\unsafe\Array.ls)``
+  unsafe.Array = do ->
+    is-array = -> (typeof! it) is 'Array'
+
+    array-size = (.length)
+
+    map-array-items = (array, fn) -> [ (fn item, index, array) for item, index in array ]
+
+    first-middle-and-last-array-items = (array) ->
+
+      return null if (array-size array) < 2
+
+      [ first, ...middle, last ] = array
+      { first, middle, last }
+
+    keep-array-items = (array, fn) -> [ (item) for item, index in array when fn item, index, array ]
+
+    drop-array-items = (array, fn) -> keep-array-items array, -> not fn ...
+
+    each-array-item = (array, proc) ->
+
+      for item, index in array => proc item, index, array
+      array
+
+    find-array-item = (array, predicate, initial-item-index = 0) ->
+
+      for item, index in array when index >= initial-item-index and predicate item, index, array => return item
+      null
+
+    array-item-index = (array, item, initial-item-index = 0) ->
+
+      for value, index in array when index >= initial-item-index and value is item => return index
+      null
+
+    drop-first-array-items = (array, n = 1) -> drop-array-items array, (item, index) -> index < n
+
+    drop-last-array-items = (array, n = 1) -> size = array-size array ; drop-array-items array, (item, index) -> index >= size - n
+
+    append-items = (head, ...tails) -> for item in tails => head.push.apply head, item
+
+    repeat-item = (item-fn, times) -> [ (item-fn!) for i til times ]
+
+    {
+      is-array,
+      array-size,
+      map-array-items,
+      first-middle-and-last-array-items,
+      keep-array-items, drop-array-items,
+      drop-first-array-items, drop-last-array-items,
+      each-array-item,
+      find-array-item,
+      array-item-index,
+      append-items,
+      repeat-item
+    }
+  ``// Dependency reflection.TypeError``
+  ``// (C:\Users\DanielR\projects\DebugWriter-wsh-ls\reflection\TypeError.ls)``
+  reflection.TypeError = do ->
+    type-error = (message) -> new Error message
+
+    {
+      type-error
+    }
+  ``// Dependency unsafe.Number``
+  ``// (C:\Users\DanielR\projects\DebugWriter-wsh-ls\unsafe\Number.ls)``
+  unsafe.Number = do ->
+    is-number = (value) -> (typeof value) is 'number'
+
+    is-nan = (value) ->
+
+      return no unless is-number value
+
+      value isnt value
+
+    is-infinity = (value) ->
+
+      return no unless is-number value
+
+      switch value
+
+        | Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY => yes
+
+        else no
+
+    is-number-string = (value) -> value |> Number |> is-nan |> (not)
+
+    rounded-down = -> Math.floor it
+    rounded-up = -> Math.ceil it
+
+    square-root = -> Math.sqrt it
+
+    {
+      is-number,
+      is-nan,
+      is-infinity,
+      is-number-string,
+      rounded-up, rounded-down,
+      square-root
+    }
+  ``// Dependency unsafe.RegExp``
+  ``// (C:\Users\DanielR\projects\DebugWriter-wsh-ls\unsafe\RegExp.ls)``
+  unsafe.RegExp = do ->
+    regexp-flags = global: 'g'
+
+    create-regexp = (expression, flags = regexp-flags.global) -> new RegExp expression, flags
+
+    {
+      regexp-flags,
+      create-regexp
+    }
+  ``// Dependency unsafe.String``
+  ``// (C:\Users\DanielR\projects\DebugWriter-wsh-ls\unsafe\String.ls)``
+  unsafe.String = do ->
+    { create-regexp } = unsafe.RegExp ;
+    string-size = (.length)
+
+    maybe-null = -> if it is -1 then null else it
+
+    first-index-of = (haystack, needle, from-index = 0)               -> haystack.index-of      needle, from-index |> maybe-null
+    last-index-of  = (haystack, needle, from-index = haystack.length) -> haystack.last-index-of needle, from-index |> maybe-null
+
+    string-contains = (haystack, needle) -> (haystack `first-index-of` needle)?
+
+    string-segment = (string, [ first-index = 0, size = string.length - first-index ]) -> string.slice first-index, first-index + size
+
+    string-interval = (string, [ first-index = 0, last-index = string.length ]) -> string.slice first-index, last-index
+
+    string-split-at-index = (string, index) ->
+
+      * string `string-interval` [ 0, index ]
+        string `string-segment`  [ index ]
+
+    string-segment-prefix-and-suffix = (string, [ start-index, end-index ]) ->
+
+      return [ string, '' ] unless start-index?
+
+      prefix = string `string-interval` [ 0, start-index ]
+      suffix = string `string-segment`  [ end-index ]
+
+      [ prefix, suffix ]
+
+    string-split-by-segment = (haystack, needle, use-last = no) ->
+
+      index-of = if use-last then last-index-of else first-index-of
+
+      start-index = haystack `index-of` needle
+
+      end-index = start-index + (string-size needle)
+
+      haystack `string-segment-prefix-and-suffix` [ start-index, end-index ]
+
+    string-split-by-first-segment = (haystack, needle) -> string-split-by-segment haystack, needle, no
+    string-split-by-last-segment  = (haystack, needle) -> string-split-by-segment haystack, needle, yes
+
+    string-between = (string, [ prefix, suffix ], use-last-for-suffix = no) ->
+
+      index-of = if use-last-for-suffix then last-index-of else first-index-of
+
+      prefix-index = string `first-index-of` prefix => return '' unless ..?
+      suffix-index = string `index-of`       suffix => return '' unless ..?
+
+      first-index = prefix-index + (string-size prefix)
+      from-index = if use-last-for-suffix then void else first-index
+      last-index = index-of string, suffix, from-index
+
+      if use-last-for-suffix
+        if last-index < first-index
+
+          return ''
+
+      return '' if first-index >= last-index
+
+      string `string-interval` [ first-index, last-index ]
+
+    #
+
+    string-replace-segment = (haystack, [ pattern, replacement, use-regexp = no, regexp-flags ]) ->
+
+      needle = if use-regexp
+        create-regexp pattern, regexp-flags
+      else
+        pattern
+
+      haystack.replace needle, replacement
+
+    string-remove-segment = (string, [ pattern, use-regexp, regexp-flags ]) -> string `string-replace-segment` [ pattern, '', use-regexp, regexp-flags ]
+
+    string-as-words = (string) ->
+
+      switch string-size string
+
+        | 0 => []
+
+        else string.split create-regexp '[ ]+', ''
+
+    string-starts-with-segment = (haystack, prefix) -> (haystack `first-index-of` prefix) is 0
+
+    string-ends-with-segment = (haystack, suffix) ->
+
+      return no if (string-size suffix) > (string-size haystack)
+
+      expected-index = (string-size haystack) - (string-size suffix)
+      actual-index =   haystack `last-index-of` suffix
+
+      actual-index is expected-index
+
+    drop-last-string-chars = (string, n) -> end-index = (string-size string) - n ; string `string-interval` [ 0, if end-index < 0 then 0 else end-index ]
+
+    drop-first-string-chars = (string, n) -> string `string-segment` [ n ]
+
+    string-repeat = (string, count = 1) -> Array count + 1 |> (* "#string")
+
+    indent-string = (string, count = 2, indentation-char = ' ') -> "#{ string-repeat indentation-char, count }#string"
+
+    {
+      string-size,
+      first-index-of, last-index-of,
+      string-contains,
+      string-segment, string-interval, string-between,
+      string-split-at-index,
+      string-segment-prefix-and-suffix, string-split-by-segment,
+      string-split-by-first-segment, string-split-by-last-segment,
+      string-replace-segment, string-remove-segment,
+      string-as-words,
+      string-starts-with-segment, string-ends-with-segment,
+      drop-first-string-chars, drop-last-string-chars,
+      string-repeat, indent-string
+    }
+
+  ``// Dependency unsafe.CodeUnit``
+  ``// (C:\Users\DanielR\projects\DebugWriter-wsh-ls\unsafe\CodeUnit.ls)``
+  unsafe.CodeUnit = do ->
+    codeunit-at-index = (string, index) -> string.char-code-at index
+
+    string-as-codeunits = (string) -> [ (char `codeunit-at-index` 0) for char in string / '' ]
+
+    codeunits-as-string = (codeunits) -> String |> (.from-char-code) |> (.apply null, codeunits)
+
+    codeunit-as-string = (codeunit) -> codeunits-as-string [ codeunit ]
+
+    {
+      codeunit-at-index,
+      string-as-codeunits,
+      codeunits-as-string, codeunit-as-string
+    }
+
+
+  ``// Dependency unsafe.Constants``
+  ``// (C:\Users\DanielR\projects\DebugWriter-wsh-ls\unsafe\Constants.ls)``
+  unsafe.Constants = do ->
+    { codeunit-as-string: char } = unsafe.CodeUnit ;
+    [ lf, cr, esc, backslash ] = [ (char codeunit) for codeunit in [ 10 13 27 92 ] ]
+
+    ellipsis = '...'
+
+    crlf = "#cr#lf"
+
+    separators = { [ name, char index + 28 ] for name, index in <[ fs, gs, rs, us ]>  }
+
+    {
+      cr, lf, crlf,
+      esc,
+      backslash,
+      ellipsis,
+      separators
+    }
+  ``// Dependency unsafe.Text``
+  ``// (C:\Users\DanielR\projects\DebugWriter-wsh-ls\unsafe\Text.ls)``
+  unsafe.Text = do ->
+    { separators: { rs: record-separator }, crlf, lf } = unsafe.Constants ;
+    { string-replace-segment } = unsafe.String ;
+    string-as-lines = (string) ->
+
+      string
+
+        |> _ `string-replace-segment` [ crlf, record-separator, yes ]
+        |> _ `string-replace-segment` [ lf,   record-separator, yes ]
+
+        |> (/ "#record-separator")
+
+    lines-as-string = (lines, separator = lf) -> lines * "#separator"
+
+    {
+      string-as-lines, lines-as-string
+    }
+  ``// Dependency unsafe.Whitespace``
+  ``// (C:\Users\DanielR\projects\DebugWriter-wsh-ls\unsafe\Whitespace.ls)``
+  unsafe.Whitespace = do ->
+    { backslash } = unsafe.Constants ;
+    { string-remove-segment: remove-segment, string-replace-segment: replace-segment } = unsafe.String ;
+    whitespace = "#{backslash}s+"
+
+    at-start = caret = '^'
+    at-end = dollar-sign = '$'
+
+    leading-whitespace = "#at-start#whitespace"
+    trailing-whitespace = "#whitespace#at-end"
+
+    trimmed-string = (string) -> string `remove-segment` [ "#leading-whitespace|#trailing-whitespace", yes ]
+
+    whitespace-as-separator = (string, separator = '_') -> string `replace-segment` [ whitespace, yes ]
+
+    {
+      trimmed-string,
+      whitespace-as-separator
+    }
+  ``// Dependency unsafe.Function``
+  ``// (C:\Users\DanielR\projects\DebugWriter-wsh-ls\unsafe\Function.ls)``
+  unsafe.Function = do ->
+    { string-between, first-index-of, string-contains, string-interval } = unsafe.String ;
+    { string-as-lines } = unsafe.Text ;
+    { trimmed-string } = unsafe.Whitespace ;
+    { keep-array-items, map-array-items } = unsafe.Array ;
+    is-function = -> (typeof it) is 'function'
+
+    comma = ', '
+
+    contains-comma = -> it `string-contains` comma
+
+    is-comment-line = -> it |> trimmed-string |> string-interval _ , [ 0, 2 ] |> (== '//')
+
+    as-comments = (lines) -> map-array-items lines, (line) -> line |> trimmed-string |> string-interval _ , [ 3 ]
+
+    decompose-function = (fn) ->
+
+      fn |> (.to-string!)
+
+        name  = string-between .. , [ ' ' '(' ]
+
+        param = string-between .. , <[ ( ) ]>
+        code  = string-between .. , <[ { } ]>, yes
+
+        comments = .. |> string-as-lines |> keep-array-items _ , is-comment-line |> as-comments
+
+      parameter-names = match param
+
+        | (== '') => []
+        | contains-comma => param / "#comma"
+
+        else [ param ]
+
+      { name, parameter-names, code, comments }
+
+    function-name = -> decompose-function it .name
+    function-code = -> decompose-function it .code
+
+    function-comments = -> decompose-function it .comments
+
+    function-parameter-names = -> decompose-function it .parameter-names
+
+    function-execute-with-arguments = (fn, args) -> fn.apply null, args
+
+    method-execute-with-arguments = (object, fn, args) -> fn.apply object, args
+
+    {
+      is-function,
+      function-name, function-code, function-parameter-names, function-comments
+      function-execute-with-arguments,
+      method-execute-with-arguments
+    }
+
+
+  ``// Dependency reflection.TypeName``
+  ``// (C:\Users\DanielR\projects\DebugWriter-wsh-ls\reflection\TypeName.ls)``
+  reflection.TypeName = do ->
+    { is-infinity, is-nan } = unsafe.Number ;
+    { is-function, function-name } = unsafe.Function ;
+    value-type-tag = (value) ->
+
+      type-tag = typeof! value
+
+      switch type-tag
+
+        | 'Object' =>
+
+          switch value
+
+            | void => 'Undefined'
+            | null => 'Null'
+
+            else type-tag
+
+        | 'Number' =>
+
+          match value
+
+            | is-infinity => 'Infinity'
+            | is-nan => 'NaN'
+
+            else type-tag
+
+        else type-tag
+
+    #
+
+    object-constructor-name = (value) ->
+
+      { constructor } = value
+
+      return null unless is-function constructor
+
+      constructor |> function-name
+
+    #
+
+    value-type-name = (value) ->
+
+      type-tag = value-type-tag value
+
+      switch type-tag
+
+        | 'Object' =>
+
+          constructor-name = object-constructor-name value
+
+          if constructor-name? then constructor-name else type-tag
+
+        | 'Error' => value.name
+
+        else type-tag
+
+    #
+
+    is-a = (value, descriptor) ->
+
+      return yes if (value-type-name value) is descriptor
+      return yes if (value-type-tag  value) is descriptor
+
+      no
+
+    {
+      value-type-tag, value-type-name,
+      is-a
+    }
+  ``// Dependency unsafe.Circumfix``
+  ``// (C:\Users\DanielR\projects\DebugWriter-wsh-ls\unsafe\Circumfix.ls)``
+  unsafe.Circumfix = do ->
+    circumfix = (stem, [ prefix, suffix = prefix ]) -> "#prefix#stem#suffix"
+
+    wrap = -> circumfix _ , it / ''
+
+    [ curly-brackets, square-brackets, round-brackets, angle-brackets ] = [ (wrap chars) for chars in '{} [] () <>' / ' ' ]
+    [ single-quotes, double-quotes ] = [ (wrap chars) for chars in <[ ' " ]> ]
+
+    {
+      circumfix,
+      curly-brackets, square-brackets, round-brackets, angle-brackets,
+      single-quotes, double-quotes
+    }
+
+  ``// Dependency unsafe.Object``
+  ``// (C:\Users\DanielR\projects\DebugWriter-wsh-ls\unsafe\Object.ls)``
+  unsafe.Object = do ->
+    { is-array } = unsafe.Array ;
+    is-object = (value) -> return no unless (typeof value) is 'object' ; return no if is-array value ; value?
+
+    object-member-names = (object) -> [ (member-name) for member-name of object ]
+
+    object-member-values = (object) -> [ (member-value) for member-name, member-value of object ]
+
+    object-member-pairs = (object) -> [ [ name, value ] for name, value of object ]
+
+    object-from-array = (array) -> { [ value, value ] for value in array }
+
+    object-from-keys-and-values = (keys, values) -> { [ (key), (values[index]) ] for key, index in keys }
+
+    object-from-member-pairs = (pairs) -> { [ pair.0, pair.1 ] for pair in pairs }
+
+    id = -> it
+
+    map-object = (object, key-fn = id, value-fn = id) -> { [ (key-fn key, value, object), (value-fn value, key, object) ] for key, value of object }
+
+    each-object-member = (object, proc) ->
+
+      for key, value of object => proc key, value, object
+      object
+
+    member-type-descriptors = (pairs) -> [ ("#key:#{ typeof! value }") for [ key, value ] in pairs ]
+
+    object-member-type-descriptors = (object) -> object |> object-member-pairs |> member-type-descriptors
+
+    {
+      is-object,
+      map-object,
+      object-from-array,
+      object-member-names, object-member-pairs, object-member-values,
+      each-object-member,
+      object-from-keys-and-values, object-from-member-pairs,
+      object-member-type-descriptors
+    }
+  ``// Dependency unsafe.StringCase``
+  ``// (C:\Users\DanielR\projects\DebugWriter-wsh-ls\unsafe\StringCase.ls)``
+  unsafe.StringCase = do ->
+    { create-regexp } = unsafe.RegExp ;
+    { backslash } = unsafe.Constants ;
+    { code-unit-as-string: char } = unsafe.CodeUnit ;
+    lower-case = (.to-lower-case!)
+
+    upper-case = (.to-upper-case!)
+
+    #
+
+    hyphen-or-underscore = '[-_]+'
+    optional-single-char = '(.)?'
+
+    find-separator = create-regexp "#hyphen-or-underscore#optional-single-char"
+
+    remove-separator-capitalize-next-char = -> upper-case &1 ? ''
+
+    camel-case = (.replace find-separator, remove-separator-capitalize-next-char)
+
+    #
+
+    neither-capital-nor-hyphen = '[^-A-Z]'
+    capitals                   = '[A-Z]+'
+
+    transition-before-capitals = create-regexp "(#neither-capital-nor-hyphen)(#capitals)"
+
+    leading-capitals = create-regexp "^(#capitals)", ''
+
+    format-word = (, lower, upper) -> "#{ lower }-#{ if upper.length > 1 then upper else lower-case upper }"
+
+    format-leading-word = (, upper) -> if upper.length > 1 then "#upper-" else lower-case upper
+
+    split-into-words = (.replace transition-before-capitals, format-word)
+
+    replace-leading-word = (.replace leading-capitals, format-leading-word)
+
+    kebab-case = -> it |> split-into-words |> replace-leading-word
+
+    #
+
+    slash = -> "#backslash#it"
+
+    transition-from-non-word-to-word = slash 'b'
+    each-word = slash 'w'
+
+    initial-capitals = create-regexp "#transition-from-non-word-to-word#each-word"
+
+    capital-case = -> it |> (.replace initial-capitals, upper-case)
+
+    {
+      lower-case, upper-case,
+      camel-case, kebab-case,
+      capital-case
+    }
+  ``// Dependency reflection.Value``
+  ``// (C:\Users\DanielR\projects\DebugWriter-wsh-ls\reflection\Value.ls)``
+  reflection.Value = do ->
+    { value-type-tag, value-type-name } = reflection.TypeName ;
+    { single-quotes, angle-brackets, curly-brackets, square-brackets, round-brackets, circumfix } = unsafe.Circumfix ;
+    { map-array-items: map, array-size } = unsafe.Array ;
+    { object-member-pairs } = unsafe.Object ;
+    { kebab-case } = unsafe.StringCase ;
+    { function-parameter-names } = unsafe.Function ;
+    pad-with-space = -> circumfix it, [ ' ' ]
+
+    type-as-string = -> angle-brackets " #it "
+
+    members-as-string = -> curly-brackets pad-with-space it * ', '
+
+    member-as-string = (key, value) -> [ key, value ] * ': '
+
+    items-as-string = -> square-brackets it * ', '
+
+    array-as-string = (array) -> map array, value-as-string |> items-as-string
+
+    pair-as-member-string = ([ key, value ]) -> "#{ kebab-case key }: #{ value-as-string value }"
+
+    object-as-string = (object) -> object |> object-member-pairs |> map _ , pair-as-member-string |> members-as-string
+
+    parameters-as-string = (fn) -> function-parameter-names fn => return if (array-size ..) > 1 then (round-brackets .. * ', ') else ''
+
+    function-as-string = (fn) -> "#{ parameters-as-string fn }->"
+
+    any-value-as-string = (value) ->
+
+      switch value-type-tag value.to-string
+
+        | 'Function' => single-quotes value.to-string!
+
+        else "#value"
+
+    #
+
+    value-as-string = (value) ->
+
+      switch value-type-tag value
+
+        | 'Undefined' => 'void'
+        | 'Null' => 'null'
+
+        | 'String' => single-quotes value
+        | 'Array'  => array-as-string value
+        | 'Object' => object-as-string value
+
+        | 'Function' => function-as-string value
+
+        else any-value-as-string value
+
+    #
+
+    typed-array-as-string = (array) -> [ (typed-value-as-string item) for item in array ] |> items-as-string
+
+    pair-as-typed-member-string = ([ key, value ]) -> "#{ kebab-case key }: #{ typed-value-as-string value }"
+
+    typed-object-as-string = (object) ->
+
+      object |> object-member-pairs |> map _ , pair-as-typed-member-string |> members-as-string
+
+    #
+
+    typed-value-as-string = (value) ->
+
+      type-name = value-type-name value
+
+      value-string = switch type-name
+
+        | 'Array'  => typed-array-as-string value
+        | 'Object' => typed-object-as-string value
+
+        else value-as-string value
+
+      type-string = type-as-string type-name
+
+      "#type-string #value-string"
+
+    {
+      typed-value-as-string, value-as-string
+    }
+  ``// Dependency reflection.TypeDescriptor``
+  ``// (C:\Users\DanielR\projects\DebugWriter-wsh-ls\reflection\TypeDescriptor.ls)``
+  reflection.TypeDescriptor = do ->
+    { is-string, is-array } = unsafe.Type ;
+    { each-array-item, first-middle-and-last-array-items } = unsafe.Array ;
+    { type-error } = reflection.TypeError ;
+    { typed-value-as-string } = reflection.Value ;
+    string-array = (array) -> each-array-item array, (item, index) -> throw type-error "" unless is-string item
+
+    first-middle-and-last = ->
+
+      result = first-middle-and-last-array-items it
+
+      throw type-error "fiurst middle and last salio como el orto" unless result?
+
+      result
+
+    type-descriptor = (descriptor) ->
+
+      descriptor-tokens = match descriptor
+
+        | is-string => descriptor / ' '
+        | is-array  => string-array descriptor
+
+        else throw type-error "Type descriptor #{ typed-value-as-string descriptor } must be either string or stringarray"
+
+      { first, middle: type-tokens, last } = first-middle-and-last descriptor-tokens
+
+      descriptor-kind = match first, last
+
+        | '<', '>' => 'type'
+        | '{', '}' => 'object'
+        | '[', ']' => 'array'
+        | '(', ')' => 'function'
+
+        else throw type-error ""
+
+      { type-tokens, descriptor-kind }
+
+    {
+      type-descriptor
+    }
+  ``// Dependency reflection.Type``
+  ``// (C:\Users\DanielR\projects\DebugWriter-wsh-ls\reflection\Type.ls)``
+  reflection.Type = do ->
+    { type-descriptor } = reflection.TypeDescriptor ;
+    { each-array-item: each-item, find-array-item: find-item, array-size, drop-array-items, is-array, map-array-items: map } = unsafe.Array ;
+    { is-a } = reflection.TypeName ;
+    { trimmed-string, string-contains } = unsafe.String ;
+    { camel-case } = unsafe.StringCase ;
+    { type-error } = reflection.TypeError ;
+    { function-parameter-names, is-function } = unsafe.Function ;
+    { typed-value-as-string, value-as-string } = reflection.Value ;
+    { trimmed-string } = unsafe.Whitespace ;
+    { is-object, object-member-names } = unsafe.Object ;
+    ellipsis = '...'
+
+    any-of = (tokens) ->
+
+      prefix = match array-size tokens
+
+        | 1 => 'a'
+
+        else 'any of'
+
+      "#prefix #{ tokens * ', ' }"
+
+    value-with-type = (value, [ descriptor, tokens ]) ->
+
+      return value if '?' in tokens
+      return value if (find-item tokens, -> value `is-a` it)?
+
+      throw type-error "Value #{ typed-value-as-string value } must be #{ any-of tokens }"
+
+    #
+
+    is-empty-string = -> (trimmed-string it) is ''
+
+    token-as-types = (/ '|')
+
+    tokens-as-item-types = (tokens) ->
+
+      return null unless (array-size tokens) is 1
+
+      [ token ] = tokens
+
+      unless token `string-contains` ':'
+        throw type-error "List type descriptor must contain ':'"
+
+      [ star, types ] = token / ':'
+
+      unless star is '*'
+        throw type-error "List type descriptor must start with '*'"
+
+      token-as-types types
+
+    #
+
+    list-with-type = (list, [ descriptor, types ]) ->
+
+      for item, item-index in list
+
+        item-has-valid-type = no
+
+        for type in types
+
+          if item `is-a` type
+
+            item-has-valid-type = yes
+            break
+
+        unless item-has-valid-type
+          throw new type-error "Item #{ typed-value-as-string item } at index #item-index of array #{ typed-value-as-string list } is of an invalid type as per type descriptor #{ value-as-string descriptor }"
+
+      list
+
+    #
+
+    element-count-mismatch-error = (tuple, descriptor, elements-count, expected-count, strict) ->
+
+      tuple-has-elements = "Tuple #{ value-as-string tuple } has #elements-count elements"
+
+      descriptor-requires = "#{ if strict then 'strict ' else '' }descriptor #{ value-as-string descriptor } requires#{ if strict then '' else ' at least' }"
+
+      type-error "#tuple-has-elements, but #descriptor-requires #expected-count elements"
+
+    #
+
+    tuple-types-and-strict = (tuple, types, descriptor) ->
+
+      elements-count = array-size tuple
+      types-count = array-size types
+
+      strict = ellipsis not in types
+
+      if strict
+
+        if elements-count isnt types-count
+
+          throw element-count-mismatch-error tuple, descriptor, elements-count, types-count, strict
+
+      else
+
+        non-ellipsis-count = drop-array-items types, (== ellipsis) |> array-size
+
+        if elements-count < non-ellipsis-count
+
+          throw element-count-mismatch-error tuple, descriptor, elements-count, non-ellipsis-count, strict
+
+      { elements-count, types-count, strict }
+
+    #
+
+    missing-mandatory-types-error = (tuple, descriptor, missing-mandatory-types) ->
+
+      message = switch array-size missing-mandatory-types
+
+        | 0 => ''
+
+        else missing-mandatory-types * ', ' |> -> " #it"
+
+      type-error "Tuple #{ value-as-string tuple } is missing mandatory elements#message as per descriptor #{ value-as-string descriptor }"
+
+    #
+
+    tuple-too-short-error = (tuple, types, descriptor, type-index) ->
+
+      types-count = array-size types
+
+      missing-mandatory-types = []
+
+      loop
+
+        break unless type-index < types-count
+
+        type = types[ type-index ]
+
+        break if (type is '?') or (type is ellipsis)
+
+        missing-mandatory-types.push type
+
+        type-index++
+
+      missing-mandatory-types-error tuple, descriptor, missing-mandatory-types
+
+    #
+
+    unexpected-trailing-elements-error = (tuple, descriptor, element-index, was-prev-ellipsis) ->
+
+      unexpected-elements =
+
+        tuple
+
+          |> (.slice element-index)
+          |> map _ , typed-value-as-string
+          |> (* ', ')
+
+      suffix = if was-prev-ellipsis then "after its variadic '...' part" else ''
+
+      type-error "Tuple #{ value-as-string tuple } has trailing elements #unexpected-elements not defined by descriptor #{ value-as-string descriptor }"
+
+    #
+
+    consume-elements-for-ellipsis = (tuple, types, element-index, type-index) ->
+
+      elements-count = array-size tuple
+      types-count    = array-size types
+
+      loop
+
+        break if element-index is elements-count
+
+        has-type-after-ellipsis = type-index < types-count
+
+        if has-type-after-ellipsis
+
+          if tuple[ element-index ] `is-a` types[ type-index ]
+
+            break
+
+        element-index++
+
+      element-index
+
+    #
+
+    element-type-mismatch-error = (tuple, types, descriptor, element-index, type-index) ->
+
+      element = "#{ typed-value-as-string tuple[ element-index ] } at index #element-index in #{ typed-value-as-string tuple }"
+
+      type = "#{ types[ type-index ] } from descriptor #{ value-as-string descriptor } at index #type-index"
+
+      type-error "Element #element does not match type #type"
+
+    #
+
+    handle-tuple-is-done = (tuple, types, descriptor, type-index) ->
+
+      type = types[ type-index ]
+
+      unless (type is '?') or (type is ellipsis)
+
+        throw tuple-too-short-error tuple, types, descriptor, type-index
+
+      { type-index: (type-index + 1), prev-ellipsis: (type is ellipsis) }
+
+    #
+
+    tuple-with-types = (tuple, [ descriptor, types ]) ->
+
+      { elements-count, types-count, strict } = tuple-types-and-strict tuple, types, descriptor
+
+      element-index = type-index = 0
+
+      increment-indexes = -> element-index++ ; type-index++
+
+      current-element = -> tuple[ element-index ]
+      current-type    = -> types[ type-index ]
+
+      prev-ellipsis = no
+
+      loop
+
+        tuple-is-done = element-index is elements-count
+        types-is-done = type-index is types-count
+
+        break if tuple-is-done and types-is-done
+
+        if tuple-is-done
+
+          { type-index, prev-ellipsis } = handle-tuple-is-done tuple, types, descriptor, type-index
+
+          continue
+
+        ellipsis-context = prev-ellipsis
+        prev-ellipsis = no
+
+        if types-is-done
+
+          throw unexpected-trailing-elements-error tuple, descriptor, element-index, ellipsis-context
+
+        type = current-type!
+
+        if type is '?'
+
+          increment-indexes!
+
+          continue
+
+        unless strict
+
+          if type is ellipsis
+
+            type-index++
+
+            element-index = consume-elements-for-ellipsis tuple, types, element-index, type-index
+
+            prev-ellipsis = yes
+
+            continue
+
+        unless current-element! `is-a` type
+
+          throw element-type-mismatch-error tuple, types, descriptor, element-index, type-index
+
+        increment-indexes!
+
+      tuple
+
+    #
+
+    array-with-type = (array, [ descriptor, tokens ]) ->
+
+      unless is-array array
+        throw type-error "Value #{ typed-value-as-string array } was expected to be an array as per descriptor #{ value-as-string descriptor }"
+
+      item-types = tokens-as-item-types tokens
+
+      if item-types?
+
+        list-with-type array, [ descriptor, item-types ]
+
+      else
+
+        tuple-with-types array, [ descriptor, tokens ]
+
+    #
+
+    object-with-members = (object, [ descriptor, tokens ]) ->
+
+      unless is-object object
+        throw type-error "Value #{ typed-value-as-string object } was expected to be an object as per descriptor #{ value-as-string descriptor }"
+
+      member-names = object-member-names object
+      members-count = array-size member-names
+
+      strict = ellipsis not in tokens
+
+      tokens = drop-array-items tokens, (== ellipsis)
+
+      tokens-count = array-size tokens
+
+      if strict
+
+        if members-count isnt tokens-count
+          throw type-error "Object #{ value-as-string object } has #members-count members but it must have #tokens-count as per descriptor #{ value-as-string descriptor }"
+
+      else
+
+        if members-count < tokens-count
+          throw type-error "Object #{ value-as-string object } has #members-count members but it must have at least #tokens-count as per descriptor #{ value-as-string descriptor }"
+
+      for token in tokens
+
+        if token `string-contains` ':'
+
+          [ required-member-name, required-type-token ] = token / ':'
+
+          unless (camel-case required-member-name) in member-names
+
+            throw type-error "Object #{ value-as-string object } is missing required member '#{ required-member-name }' as per descriptor #{ value-as-string descriptor }"
+
+          continue if required-type-token is '?'
+
+          required-types = required-type-token / '|'
+
+          member-matches-required-type = no
+
+          for required-type in required-types
+
+            if object[ camel-case required-member-name ] `is-a` required-type
+
+              member-matches-required-type = yes
+
+              break
+
+          unless member-matches-required-type
+
+            throw type-error "Member '#required-member-name' of object #{ value-as-string object } fails to match the required type #required-type as per descriptor #{ value-as-string descriptor }"
+
+        else
+
+          unless (camel-case token) in member-names
+            throw type-error "Object #{ value-as-string object } is missing member '#token' as per descriptor #{ value-as-string descriptor }"
+
+      object
+
+    #
+
+    function-with-parameters = (value, [ descriptor, tokens ]) ->
+
+      unless is-function value
+        throw type-error ""
+
+      parameter-names = function-parameter-names value
+
+      parameters-count = array-size parameter-names
+      tokens-count     = array-size tokens
+
+      strict = ellipsis not in tokens
+
+      token-index = parameter-index = 0
+
+      loop
+
+        break if (parameter-index is parameters-count) and (token-index is tokens-count)
+
+        if (parameter-index > parameters-count) or (token-index > tokens-count)
+
+          throw type-error ""
+
+        token = tokens[ token-index ] ; parameter-name = parameter-names[ parameter-index ]
+
+        if token is '?'
+
+          parameter-index++ ; token-index++
+          continue
+
+        unless strict
+
+          if token is ellipsis
+
+            token-index++
+
+            loop
+
+              break if parameter-index is parameters-count
+
+              if token-index < tokens-count
+                if parameter-names[ parameter-index ] is tokens[ token-index ]
+
+                  break
+
+              parameter-index++
+
+              if parameter-index < parameters-count
+                if token-index < tokens-count
+
+                  token = tokens[ token-index ] ; parameter-name = parameter-names[ parameter-index ]
+
+              continue
+
+        if parameter-name isnt token
+          throw type-error ""
+
+        parameter-index++ ; token-index++
+
+      if strict
+
+        if parameter-index isnt parameters-count
+          throw type-error ""
+
+      value
+
+    #
+
+    type = (descriptor, value) ->
+
+      { type-tokens, descriptor-kind } = type-descriptor descriptor
+
+      value-with-type-tokens = switch descriptor-kind
+
+        | 'type' => value-with-type
+        | 'array' => array-with-type
+        | 'object' => object-with-members
+        | 'function' => function-with-parameters
+
+      value `value-with-type-tokens` [ descriptor, type-tokens ]
+
+    {
+      type
+    }
+  ``// Dependency os.win32.com.ComObject``
+  ``// (C:\Users\DanielR\projects\DebugWriter-wsh-ls\os\win32\com\ComObject.ls)``
+  os.win32.com.ComObject = do ->
+    { type } = reflection.Type ;
+    create-com-object = (automation-id) -> type '< String >' automation-id ; new ActiveXObject automation-id
+
+    get-com-object = (automation-id) -> type '< String >' automation-id ; GetObject automation-id
+
+    {
+      create-com-object, get-com-object
+    }
+  ``// Dependency os.win32.com.DebugWriter``
+  ``// (C:\Users\DanielR\projects\DebugWriter-wsh-ls\os\win32\com\DebugWriter.ls)``
+  os.win32.com.DebugWriter = do ->
+    { create-com-object } = os.win32.com.ComObject ;
+    create-debug-writer = -> create-com-object 'Debug.Writer'
+
+    {
+      create-debug-writer
+    }
+  ``// Dependency os.shell.IO``
+  ``// (C:\Users\DanielR\projects\DebugWriter-wsh-ls\os\shell\IO.ls)``
+  os.shell.IO = do ->
+    { create-debug-writer } = os.win32.com.DebugWriter ;
+    [ stderr, stdout ] = do ->
+
+      stream-write = (stream-name) -> -> WScript[stream-name].Write [ (arg) for arg in arguments ] * ''
+
+      [ (stream-write stream-name) for stream-name in <[ StdErr StdOut ]> ]
+
+    read-stdin-chars = (count) -> WScript.StdIn.Read count
+
+    read-stdin = -> WScript.StdIn => loop => break if ..AtEndOfStream ; ..ReadAll!
+
+    debug-writer = create-debug-writer!
+
+    debug = -> debug-writer.Write [ (arg) for arg in arguments ] * ' '
+
+    {
+      stderr, stdout,
+      read-stdin-chars, read-stdin,
+      debug
+    }
+  ``// Dependency os.win32.com.FileSystem``
+  ``// (C:\Users\DanielR\projects\DebugWriter-wsh-ls\os\win32\com\FileSystem.ls)``
+  os.win32.com.FileSystem = do ->
+    { create-com-object } = os.win32.com.ComObject ;
+    create-filesystem = -> create-com-object 'Scripting.FileSystemObject'
+
+    {
+      create-filesystem
+    }
+  ``// Dependency os.filesystem.Path``
+  ``// (C:\Users\DanielR\projects\DebugWriter-wsh-ls\os\filesystem\Path.ls)``
+  os.filesystem.Path = do ->
+    { create-filesystem } = os.win32.com.FileSystem ;
+    { trimmed-string, whitespace-as-separator } = unsafe.Whitespace ;
+    { type } = reflection.Type ;
+    fs = create-filesystem!
+
+    path-separator = fs.BuildPath ' ', ' ' |> trimmed-string
+
+    build-path = (string-array) -> type '< Array >' string-array ; string-array * "#path-separator"
+
+    name-from-path = (path) -> type '< String >' path ; path |> fs.GetBaseName
+
+    parent-folderpath = (path) -> type '< String >' path ; path |> fs.GetParentFolderName
+
+    {
+      path-separator,
+      build-path,
+      name-from-path,
+      parent-folderpath
+    }
+  ``// Dependency os.shell.Script``
+  ``// (C:\Users\DanielR\projects\DebugWriter-wsh-ls\os\shell\Script.ls)``
+  os.shell.Script = do ->
+    { stderr } = os.shell.IO ;
+    { type } = reflection.Type ;
+    { lf } = unsafe.Constants ;
+    { name-from-path } = os.filesystem.Path ;
+    WScript
+
+      ..Arguments.Unnamed
+
+        arg = -> ..Item it
+        argc = ..Count
+
+      script-filepath = ..ScriptFullName
+      script-name = name-from-path ..ScriptName
+
+      exit = (errorlevel = 0) -> ..Quit errorlevel
+
+      sleep = -> ..Sleep it
+
+    fail = (lines, errorlevel = 1) -> type '[ *:String ]' lines ; lines * "#lf" |> stderr ; exit errorlevel
+
+    {
+      script-filepath, script-name,
+      sleep,
+      exit, fail
+    }
+  ``// Dependency os.shell.ScriptArgs``
+  ``// (C:\Users\DanielR\projects\DebugWriter-wsh-ls\os\shell\ScriptArgs.ls)``
+  os.shell.ScriptArgs = do ->
+    { type } = reflection.Type ;
+    { array-size, drop-array-items } = unsafe.Array ;
+    WScript.Arguments.Unnamed
+
+      arg = -> ..Item it
+      argc = ..Count
+
+    argv = [ (arg index) for index til argc ]
+
+    parse-argv = ->
+
+      type '[ *:String ]' it
+
+      [ command, args ] = switch array-size it
+
+        | 0 => [ void, [] ]
+
+        else [ it.0, (drop-array-items it, (item, index) -> index is 0) ]
+
+      { command, args }
+
+    {
+      arg, argc, argv,
+      parse-argv
+    }
+  ``// Main Script DebugWriter.ls``
+  ``// (C:\Users\DanielR\projects\DebugWriter-wsh-ls\DebugWriter.ls)``
+  { debug } = os.shell.IO ;
+  { fail, script-name } = os.shell.Script ;
+  { argc, argv } = os.shell.ScriptArgs ;
+  if argc is 0 => fail [ "Usage:", "#script-name message" ]
+
+  argv |> (* ' ') |> debug
